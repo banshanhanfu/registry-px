@@ -186,6 +186,8 @@ config ✓ template ✓ validator ✓ retry ✓ toml ✓ datetime ✓ passhash �
 > ⚠️ 写库中暴露的语言缺陷持续登记：见 [`docs/语言缺陷.md`](docs/语言缺陷.md)（PX-DEF 系列，实测基线 0.2.274；M201/M202 修复项 m274 复查保持，PX-DEF-036/037 官方速查表已记载（详见该文件））。
 >
 > 📋 库级缺陷修复记录（依据 [pkg-defects.html](https://px.dzty.club/pkg-defects.html) 清单，PuXian v0.2.375 校验）：见 [`docs/缺陷修复记录.md`](docs/缺陷修复记录.md)（15 个提交，覆盖 13 个库）。
+>
+> 📋 第二批（2026-11-08，PuXian v0.2.380 校验）：实用函数包 14 条 → 14 个 `0.2.0`（aescbc / strtotime / xmlstream / htmlsanitizer / sprintf / memcached / querybuilder / orm / currency / finance / dbal / dateperiod / uuencode / eventloop），逐包双轨测试见 `tests/<name>2_test.px`；其中 dbal 0.2.0 全部改名 `db_*` 以消除与 querybuilder 的同名冲突。记录见同一文件第五节。
 
 ## 写库规范（引用 PuXian 官方）
 
