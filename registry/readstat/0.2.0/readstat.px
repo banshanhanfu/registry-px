@@ -99,7 +99,7 @@ def rs_grade(s):
 # ---- 0.2.0 新增 ----
 # 估算音节数 → int
 def rs_syllables(word):
-    word = lower(word)
+    word = to_lower(word)
     var count = 0
     var prev_vowel = false
     var i = 0

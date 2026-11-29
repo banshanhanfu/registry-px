@@ -5,18 +5,20 @@ def expect(cond, msg):
         print("FAIL: " + msg)
         exit(1)
 def main():
-    # ---- 0.1.0 回归 ----
     var s = "The cat sat on the mat. It was a good day."
+    # ---- 0.1.0 回归：分词（空白分隔 11 个词）----
     var w = rs_words(s)
-    expect(len(w) == 12, "words 12: " + str(len(w)))
-    var fk = rs_flesch_kincaid(s)
-    expect(fk > 0.0, "fk > 0: " + str(fk))
-    # ---- 0.2.0 syllables ----
-    expect(rs_syllables("hello") >= 2, "syllables hello >= 2: " + str(rs_syllables("hello")))
-    # ---- 0.2.0 avg_word_len ----
-    var awl = rs_avg_word_len("hello world")
-    expect(awl == 5.0, "avg_word_len 5.0: " + str(awl))
-    # ---- 0.2.0 reading_time ----
-    var rt = rs_reading_time("one two three", 200)
-    expect(rt > 0.0, "reading_time > 0: " + str(rt))
+    expect(len(w) == 11, "words 11: " + str(len(w)))
+    # ---- 0.1.0 回归：可读性（简单句 → 高 Reading Ease、低年级）----
+    expect(rs_flesch(s).unwrap() > 60.0, "flesch high: " + str(rs_flesch(s).unwrap()))
+    expect(rs_flesch_kincaid(s).unwrap() < 3.0, "fk low grade: " + str(rs_flesch_kincaid(s).unwrap()))
+    # ---- 0.2.0 音节（含大写，直接回归 lower→to_lower 修复）----
+    expect(rs_syllables("hello") == 2, "syllables hello: " + str(rs_syllables("hello")))
+    expect(rs_syllables("HELLO") == 2, "syllables HELLO(to_lower): " + str(rs_syllables("HELLO")))
+    # ---- 0.2.0 平均词长 ----
+    expect(rs_avg_word_len("hello world") == 5.0, "avg_word_len 5.0: " + str(rs_avg_word_len("hello world")))
+    # ---- 0.2.0 阅读时间 ----
+    expect(rs_reading_time("one two three", 200) > 0.0, "reading_time > 0: " + str(rs_reading_time("one two three", 200)))
     print("PASS: readstat 0.2.0")
+
+main()
