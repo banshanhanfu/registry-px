@@ -1,0 +1,39 @@
+# mime 0.1.0 测试
+import "../registry/mime/0.1.0/mime.px"
+
+def expect(cond, msg):
+    if not cond:
+        print("FAIL: " + msg)
+        exit(1)
+
+def main():
+    # 扩展名提取
+    expect(mime_ext("a.svg") == "svg", "ext svg")
+    expect(mime_ext("/x/y/A.CSS") == "css", "ext upper + path")
+    expect(mime_ext("dir.v2/file.tar.gz") == "gz", "ext multi-dot")
+    expect(mime_ext("dir.with.dot/README") == "", "ext dir-dot no ext")
+    expect(mime_ext("a.svg?x=1") == "svg", "ext strip query")
+    expect(mime_ext("a.svg#frag") == "svg", "ext strip frag")
+    expect(mime_ext("noext") == "", "ext none")
+    expect(mime_ext("trailing.") == "", "ext trailing dot")
+    # 基类型
+    expect(mime_of("a.html") == "text/html", "html")
+    expect(mime_of("a.svg") == "image/svg+xml", "svg -> image/svg+xml (P2-2 修正)")
+    expect(mime_of("a.css") == "text/css", "css")
+    expect(mime_of("a.json") == "application/json", "json")
+    expect(mime_of("a.png") == "image/png", "png")
+    expect(mime_of("a.unknownext") == "application/octet-stream", "unknown default")
+    expect(mime_of("noext") == "application/octet-stream", "noext default")
+    # charset
+    expect(mime_charset_of("a.html") == "utf-8", "charset html")
+    expect(mime_charset_of("a.json") == "utf-8", "charset json")
+    expect(mime_charset_of("a.svg") == "utf-8", "charset svg")
+    expect(mime_charset_of("a.png") == "", "charset png empty")
+    expect(mime_of_charset("a.html") == "text/html; charset=utf-8", "of_charset html")
+    expect(mime_of_charset("a.png") == "image/png", "of_charset png")
+    # is_text
+    expect(mime_is_text("a.json") == true, "is_text json")
+    expect(mime_is_text("a.png") == false, "is_text png")
+    print("mime OK")
+
+main()

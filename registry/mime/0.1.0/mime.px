@@ -1,0 +1,198 @@
+# ============================================================
+# 普贤生态库：registry/mime —— 扩展名 → MIME 类型
+# ------------------------------------------------------------
+# 对应 px.dzty.club/px-issues.html：
+#   G-3 无 mime_of 内建（生态里 px_serve / Mahesvara / ws-kbs-gw 三份表并存）
+#       → 本库提供统一映射，一处修全生态受益。
+#   P2-2 px_serve 内置表把 .svg 判成 text/xml（错）→ mime_of(".svg") 正确给出 image/svg+xml；
+#       业务侧可在自己的 Content-Type 计算处改调 mime_of，绕开内置表的错误。
+# 纯函数库（无 IO、无状态），编译（px build）与解释（px run）双模式一致。
+# API：
+#   mime_ext(path)         → 小写扩展名（无则 ""）
+#   mime_of(path)          → MIME 基类型（无 charset），未知 → application/octet-stream
+#   mime_charset_of(path)  → "utf-8" | ""
+#   mime_of_charset(path)  → 基类型（文本类附 "; charset=utf-8"）
+#   mime_is_text(path)     → bool
+# ============================================================
+# 取扩展名：去 ?query / #frag，取最后一个 '.' 之后（不跨越 '/'，即目录中的点不算）
+def mime_ext(path):
+    if path == null:
+        return ""
+    var s = str(path)
+    var q = mime_find(s, "?")
+    if q >= 0:
+        s = s[0:q]
+    var h = mime_find(s, "#")
+    if h >= 0:
+        s = s[0:h]
+    var i = len(s) - 1
+    var dot = -1
+    while i >= 0:
+        var c = s[i]
+        if c == "/":
+            return ""
+        if c == ".":
+            dot = i
+            i = -1
+        i -= 1
+    if dot < 0 or dot >= len(s) - 1:
+        return ""
+    return to_lower(s[dot + 1:len(s)])
+
+# 内部：子串定位（返回首个下标，未找到 -1）
+def mime_find(s, sub):
+    var n = len(s)
+    var m = len(sub)
+    if m == 0:
+        return 0
+    var i = 0
+    while i + m <= n:
+        if s[i:i + m] == sub:
+            return i
+        i += 1
+    return -1
+
+# 扩展名 → MIME 基类型
+def mime_of(path):
+    var e = mime_ext(path)
+    if e == "html" or e == "htm":
+        return "text/html"
+    if e == "css":
+        return "text/css"
+    if e == "js" or e == "mjs":
+        return "application/javascript"
+    if e == "json" or e == "map":
+        return "application/json"
+    if e == "xml":
+        return "application/xml"
+    if e == "txt" or e == "text" or e == "log":
+        return "text/plain"
+    if e == "md" or e == "markdown":
+        return "text/markdown"
+    if e == "csv":
+        return "text/csv"
+    if e == "tsv":
+        return "text/tab-separated-values"
+    if e == "yaml" or e == "yml":
+        return "application/yaml"
+    if e == "toml":
+        return "application/toml"
+    if e == "svg":
+        return "image/svg+xml"
+    if e == "png":
+        return "image/png"
+    if e == "jpg" or e == "jpeg" or e == "jpe":
+        return "image/jpeg"
+    if e == "gif":
+        return "image/gif"
+    if e == "webp":
+        return "image/webp"
+    if e == "avif":
+        return "image/avif"
+    if e == "bmp":
+        return "image/bmp"
+    if e == "ico":
+        return "image/x-icon"
+    if e == "tif" or e == "tiff":
+        return "image/tiff"
+    if e == "woff":
+        return "font/woff"
+    if e == "woff2":
+        return "font/woff2"
+    if e == "ttf":
+        return "font/ttf"
+    if e == "otf":
+        return "font/otf"
+    if e == "eot":
+        return "application/vnd.ms-fontobject"
+    if e == "pdf":
+        return "application/pdf"
+    if e == "wasm":
+        return "application/wasm"
+    if e == "zip":
+        return "application/zip"
+    if e == "gz" or e == "gzip":
+        return "application/gzip"
+    if e == "tar":
+        return "application/x-tar"
+    if e == "7z":
+        return "application/x-7z-compressed"
+    if e == "rar":
+        return "application/vnd.rar"
+    if e == "bz2":
+        return "application/x-bzip2"
+    if e == "mp4":
+        return "video/mp4"
+    if e == "webm":
+        return "video/webm"
+    if e == "ogv":
+        return "video/ogg"
+    if e == "mp3":
+        return "audio/mpeg"
+    if e == "wav":
+        return "audio/wav"
+    if e == "ogg" or e == "oga":
+        return "audio/ogg"
+    if e == "flac":
+        return "audio/flac"
+    if e == "m4a":
+        return "audio/mp4"
+    if e == "rtf":
+        return "application/rtf"
+    if e == "doc":
+        return "application/msword"
+    if e == "docx":
+        return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    if e == "xls":
+        return "application/vnd.ms-excel"
+    if e == "xlsx":
+        return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    if e == "ppt":
+        return "application/vnd.ms-powerpoint"
+    if e == "pptx":
+        return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    if e == "rss":
+        return "application/rss+xml"
+    if e == "atom":
+        return "application/atom+xml"
+    if e == "ics":
+        return "text/calendar"
+    if e == "vcf":
+        return "text/vcard"
+    if e == "bin":
+        return "application/octet-stream"
+    return "application/octet-stream"
+
+# 是否为文本类（需要 charset）
+def mime_charset_of(path):
+    var m = mime_of(path)
+    if starts_with(m, "text/"):
+        return "utf-8"
+    if m == "application/json":
+        return "utf-8"
+    if m == "application/xml":
+        return "utf-8"
+    if m == "application/javascript":
+        return "utf-8"
+    if m == "application/yaml":
+        return "utf-8"
+    if m == "application/toml":
+        return "utf-8"
+    if m == "image/svg+xml":
+        return "utf-8"
+    if m == "application/rss+xml":
+        return "utf-8"
+    if m == "application/atom+xml":
+        return "utf-8"
+    return ""
+
+def mime_is_text(path):
+    return mime_charset_of(path) != ""
+
+# 基类型 + charset（文本类补 "; charset=utf-8"）
+def mime_of_charset(path):
+    var m = mime_of(path)
+    var cs = mime_charset_of(path)
+    if cs != "":
+        return m + "; charset=" + cs
+    return m

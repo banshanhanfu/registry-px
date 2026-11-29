@@ -188,6 +188,16 @@ config ✓ template ✓ validator ✓ retry ✓ toml ✓ datetime ✓ passhash �
 > 📋 库级缺陷修复记录（依据 [pkg-defects.html](https://px.dzty.club/pkg-defects.html) 清单，PuXian v0.2.375 校验）：见 [`docs/缺陷修复记录.md`](docs/缺陷修复记录.md)（15 个提交，覆盖 13 个库）。
 >
 > 📋 第二批（2026-11-08，PuXian v0.2.380 校验）：实用函数包 14 条 → 14 个 `0.2.0`（aescbc / strtotime / xmlstream / htmlsanitizer / sprintf / memcached / querybuilder / orm / currency / finance / dbal / dateperiod / uuencode / eventloop），逐包双轨测试见 `tests/<name>2_test.px`；其中 dbal 0.2.0 全部改名 `db_*` 以消除与 querybuilder 的同名冲突。记录见同一文件第五节。
+> 📋 服务端内建缺陷/缺口处置（对照 [px-issues.html](https://px.dzty.club/px-issues.html)，2026-11-30）：见 [`docs/px-issues-20261130.md`](docs/px-issues-20261130.md)（G-2/G-3/P1-2/P2-2 由 `httpkit`/`mime` 解决；P1-1/P2-1/G-1 属语言/运行时层面，不在 registry 处理）。
+
+### 服务端辅助库（对照 [px-issues.html](https://px.dzty.club/px-issues.html) 缺口，2026-11-30）
+
+> 针对内建服务端「缺陷与缺口」清单中**可由 registry 类库解决**的部分新增；语言/运行时层面的缺陷（P1-1 import fail-open、P2-1 middleware 只拦 route、G-1 px_serve 无 auth/pre_handler 钩子）不在此列，按约定由上游处理。
+
+| 库 | 版本 | 参考 | 解决的缺口 | 验证 |
+|---|---|---|---|---|
+| mime | 0.1.0 | Go mime / PHP mime_content_type | G-3 无 mime_of 内建；P2-2 内置表 `.svg` 误判 text/xml（`mime_of(".svg")`→`image/svg+xml`） | 双模式 PASS · 扩展名映射/未知兜底/charset |
+| httpkit | 0.1.0 | Go net/http + 反代 XFF 口径 | G-2 无 XFF/真实客户端 IP 统一实现；P1-2 basic_auth 因缺 REQUEST 崩（`hk_basic_auth` 直接解头部） | 双模式 PASS · header 大小写无关/query/cookie/form/client_ip 信任链/basic+bearer |
 
 ## 写库规范（引用 PuXian 官方）
 

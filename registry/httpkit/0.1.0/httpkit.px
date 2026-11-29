@@ -1,0 +1,291 @@
+# ============================================================
+# 普贤生态库：registry/httpkit —— 请求头/查询/Cookie/表单/真实客户端 IP 辅助
+# ------------------------------------------------------------
+# 对应 px.dzty.club/px-issues.html：
+#   G-2  无 XFF/真实客户端 IP 统一实现（stdlib + registry 0 命中）→ hk_client_ip()
+#   P1-2 basic_auth 内建因进程内 handler 无 REQUEST 全局而 R1001 崩
+#        → hk_basic_auth() 直接解析 Authorization 头，不依赖 REQUEST，可安全使用。
+# 纯函数库（无 IO、无状态），编译（px build）与解释（px run）双模式一致。
+#
+# req 为 px_serve / http_serve / HTTP3 的请求 dict（来自运行时构造）：
+#   headers     dict，保留客户端原始大小写 ⇒ 取头必须大小写无关
+#   query       str，已 URL 解码；raw_query str，原始未解码
+#   cookie      dict（name→value，运行时已解析）
+#   form        dict（name→value，运行时已解析 urlencoded/multipart）
+#   remote      "ip:port"（AF_UNIX 时为 "@"）
+#   path/version/request_id …
+#
+# API：
+#   hk_header_get(req, name)            大小写无关取单头 → "" | 值
+#   hk_header_has(req, name)            → bool
+#   hk_query_get(req, name)             → "" | 首个值
+#   hk_query_get_all(req, name)         → list
+#   hk_cookie_get(req, name)            → "" | 值（req.cookie 优先，回退 Cookie 头）
+#   hk_form_get(req, name)              → "" | 值（req.form 优先，回退 urlencoded body）
+#   hk_remote_ip(req)                   → 对端 IP（去端口；unix → "@"）
+#   hk_client_ip(req, trusted_proxies)  → 真实客户端 IP（信任链从右往左）
+#   hk_basic_auth(req)                  → {ok, user, pass, error}
+#   hk_basic_check(req, user, pass)     → bool
+#   hk_bearer_token(req)                → "" | token
+# ============================================================
+
+# ---- 基础工具 ----
+def hk_index(s, sub):
+    var n = len(s)
+    var m = len(sub)
+    if m == 0:
+        return 0
+    var i = 0
+    while i + m <= n:
+        if s[i:i + m] == sub:
+            return i
+        i += 1
+    return -1
+
+def hk_is_ws(c):
+    var o = bytes_get(bytes(c), 0)
+    return o == 32 or o == 9 or o == 10 or o == 13
+
+def hk_trim(s):
+    var a = 0
+    var b = len(s) - 1
+    while a <= b and hk_is_ws(s[a]):
+        a += 1
+    while b >= a and hk_is_ws(s[b]):
+        b -= 1
+    if a > b:
+        return ""
+    return s[a:b + 1]
+
+def hk_hexval(ch):
+    var v = hex_to_int(ch)
+    if v == null:
+        return -1
+    return v
+
+# 百分号解码（plus_as_space: application/x-www-form-urlencoded 的 '+' → 空格）
+def hk_pct_decode(s, plus_as_space):
+    if s == null:
+        return ""
+    var b = bytes(str(s))
+    var n = bytes_len(b)
+    var acc = bytes("")
+    var i = 0
+    while i < n:
+        var c = bytes_get(b, i)
+        if c == 37 and i + 2 < n:
+            var h1 = hk_hexval(bytes_to_str(bytes_slice(b, i + 1, i + 2)))
+            var h2 = hk_hexval(bytes_to_str(bytes_slice(b, i + 2, i + 3)))
+            if h1 >= 0 and h2 >= 0:
+                acc = bytes_concat(acc, int_to_bytes(h1 * 16 + h2, 1))
+                i += 3
+                continue
+            acc = bytes_concat(acc, int_to_bytes(c, 1))
+            i += 1
+            continue
+        if plus_as_space and c == 43:
+            acc = bytes_concat(acc, int_to_bytes(32, 1))
+        else:
+            acc = bytes_concat(acc, int_to_bytes(c, 1))
+        i += 1
+    return bytes_to_str(acc)
+
+# ---- 请求头（大小写无关）----
+def hk_header_get(req, name):
+    if type(req) != "dict" or not req.has("headers"):
+        return ""
+    var hs = req["headers"]
+    if type(hs) != "dict":
+        return ""
+    if hs.has(name):
+        return str(hs[name])
+    var want = to_lower(name)
+    for k in hs.keys():
+        if to_lower(str(k)) == want:
+            return str(hs[k])
+    return ""
+
+def hk_header_has(req, name):
+    if type(req) != "dict" or not req.has("headers"):
+        return false
+    var hs = req["headers"]
+    if type(hs) != "dict":
+        return false
+    if hs.has(name):
+        return true
+    var want = to_lower(name)
+    for k in hs.keys():
+        if to_lower(str(k)) == want:
+            return true
+    return false
+
+# ---- 查询串 ----
+def hk_query_get_all(req, name):
+    var out = []
+    if type(req) != "dict":
+        return out
+    var raw = ""
+    var pre_decoded = false
+    if req.has("raw_query") and str(req["raw_query"]) != "":
+        raw = str(req["raw_query"])
+    elif req.has("query") and str(req["query"]) != "":
+        raw = str(req["query"])
+        pre_decoded = true
+    else:
+        return out
+    for seg in split(raw, "&"):
+        if seg == "":
+            continue
+        var idx = hk_index(seg, "=")
+        var k = seg
+        var v = ""
+        if idx >= 0:
+            k = seg[0:idx]
+            v = seg[idx + 1:len(seg)]
+        if not pre_decoded:
+            k = hk_pct_decode(k, true)
+            v = hk_pct_decode(v, true)
+        if k == name:
+            out.append(v)
+    return out
+
+def hk_query_get(req, name):
+    var all = hk_query_get_all(req, name)
+    if len(all) == 0:
+        return ""
+    return all[0]
+
+# ---- Cookie ----
+def hk_cookie_get(req, name):
+    if type(req) != "dict":
+        return ""
+    if req.has("cookie") and type(req["cookie"]) == "dict" and req["cookie"].has(name):
+        return str(req["cookie"][name])
+    var ck = hk_header_get(req, "Cookie")
+    if ck == "":
+        return ""
+    for part in split(ck, ";"):
+        var idx = hk_index(part, "=")
+        if idx < 0:
+            continue
+        var k = hk_trim(part[0:idx])
+        var v = hk_trim(part[idx + 1:len(part)])
+        if k == name:
+            return v
+    return ""
+
+# ---- 表单 ----
+def hk_form_get(req, name):
+    if type(req) != "dict":
+        return ""
+    if req.has("form") and type(req["form"]) == "dict" and req["form"].has(name):
+        return str(req["form"][name])
+    if req.has("body") and req["body"] != null and type(req["body"]) == "string":
+        var body = str(req["body"])
+        for seg in split(body, "&"):
+            if seg == "":
+                continue
+            var idx = hk_index(seg, "=")
+            var k = seg
+            var v = ""
+            if idx >= 0:
+                k = seg[0:idx]
+                v = seg[idx + 1:len(seg)]
+            k = hk_pct_decode(k, true)
+            v = hk_pct_decode(v, true)
+            if k == name:
+                return v
+    return ""
+
+# ---- 客户端 IP ----
+def hk_remote_ip(req):
+    if type(req) != "dict" or not req.has("remote"):
+        return ""
+    var r = str(req["remote"])
+    if r == "@":
+        return "@"
+    # IPv6：[::1]:port
+    if len(r) > 0 and r[0] == "[":
+        var e = hk_index(r, "]")
+        if e >= 0:
+            return r[1:e]
+    # IPv4 / host:port —— 取最后一个 ':'
+    var i = len(r) - 1
+    var c = -1
+    while i >= 0:
+        if r[i] == ":":
+            c = i
+            i = -1
+        i -= 1
+    if c >= 0:
+        return r[0:c]
+    return r
+
+# 真实客户端 IP：trusted_proxies 为可信代理 IP 列表。
+# 无 XFF 或无可信代理 → 返回对端 IP（不盲信 XFF）；
+# 有 XFF → 将 XFF 各跳 + 对端串成链，从右往左跳过可信代理，返回首个不可信 IP。
+def hk_client_ip(req, trusted_proxies):
+    var peer = hk_remote_ip(req)
+    if type(trusted_proxies) != "list":
+        return peer
+    if len(trusted_proxies) == 0:
+        return peer
+    var hops = []
+    var xff = hk_header_get(req, "X-Forwarded-For")
+    if xff != "":
+        for seg in split(xff, ","):
+            var ip = hk_trim(seg)
+            if ip != "":
+                hops.append(ip)
+    hops.append(peer)
+    var i = len(hops) - 1
+    while i >= 0:
+        if contains(trusted_proxies, hops[i]):
+            i -= 1
+        else:
+            return hops[i]
+    return hops[0]
+
+# ---- Basic / Bearer 认证（不依赖 REQUEST 全局）----
+def hk_auth_tokens(req):
+    var h = hk_header_get(req, "Authorization")
+    var toks = []
+    if h == "":
+        return toks
+    for p in split(h, " "):
+        if p != "":
+            toks.append(p)
+    return toks
+
+def hk_basic_auth(req):
+    var res = {"ok": false, "user": "", "pass": "", "error": ""}
+    var toks = hk_auth_tokens(req)
+    if len(toks) < 2:
+        res["error"] = "no authorization header"
+        return res
+    if to_lower(toks[0]) != "basic":
+        res["error"] = "not basic scheme"
+        return res
+    var dec = base64_decode(toks[1])
+    var idx = hk_index(dec, ":")
+    if idx < 0:
+        res["error"] = "malformed credentials"
+        return res
+    res["ok"] = true
+    res["user"] = dec[0:idx]
+    res["pass"] = dec[idx + 1:len(dec)]
+    return res
+
+def hk_basic_check(req, user, pass):
+    var r = hk_basic_auth(req)
+    if not r["ok"]:
+        return false
+    return str(r["user"]) == user and str(r["pass"]) == pass
+
+def hk_bearer_token(req):
+    var toks = hk_auth_tokens(req)
+    if len(toks) < 2:
+        return ""
+    if to_lower(toks[0]) != "bearer":
+        return ""
+    return toks[1]

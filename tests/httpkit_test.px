@@ -1,0 +1,77 @@
+# httpkit 0.1.0 测试
+import "../registry/httpkit/0.1.0/httpkit.px"
+
+def expect(cond, msg):
+    if not cond:
+        print("FAIL: " + msg)
+        exit(1)
+
+def main():
+    var req = {
+        "method": "GET",
+        "path": "/a",
+        "version": "HTTP/1.1",
+        "headers": {"Host": "x", "X-KBS-Key": "secret", "Content-Type": "application/x-www-form-urlencoded"},
+        "query": "a=1&b=hello world",
+        "raw_query": "a=1&b=hello%20world&c=%E4%B8%AD",
+        "cookie": {"sid": "abc", "theme": "dark"},
+        "form": {"name": "Tom", "age": "3"},
+        "remote": "10.0.0.9:34567",
+        "body": "x=1&y=2"
+    }
+    # header 大小写无关
+    expect(hk_header_get(req, "x-kbs-key") == "secret", "header ci")
+    expect(hk_header_get(req, "X-KBS-Key") == "secret", "header exact")
+    expect(hk_header_get(req, "missing") == "", "header missing")
+    expect(hk_header_has(req, "HOST") == true, "header has ci")
+    expect(hk_header_has(req, "nope") == false, "header has missing")
+    # query（优先 raw_query 解码）
+    expect(hk_query_get(req, "a") == "1", "query a")
+    expect(hk_query_get(req, "b") == "hello world", "query b decode")
+    expect(hk_query_get(req, "c") == "中", "query c utf8")
+    expect(hk_query_get(req, "nope") == "", "query missing")
+    expect(hk_query_get_all(req, "a") == ["1"], "query all a")
+    # cookie（req.cookie 优先）
+    expect(hk_cookie_get(req, "sid") == "abc", "cookie sid")
+    expect(hk_cookie_get(req, "theme") == "dark", "cookie theme")
+    # cookie 回退 Cookie 头
+    var reqh = {"headers": {"Cookie": "a=1; b=2;  c = 3 "}}
+    expect(hk_cookie_get(reqh, "b") == "2", "cookie header fallback")
+    expect(hk_cookie_get(reqh, "c") == "3", "cookie header trim")
+    # form（req.form 优先）
+    expect(hk_form_get(req, "name") == "Tom", "form name")
+    expect(hk_form_get(req, "age") == "3", "form age")
+    # form 回退 urlencoded body
+    var reqb = {"headers": {"Content-Type": "application/x-www-form-urlencoded"}, "body": "x=1&y=hi%20there"}
+    expect(hk_form_get(reqb, "y") == "hi there", "form body fallback decode")
+    # remote ip
+    expect(hk_remote_ip(req) == "10.0.0.9", "remote ip")
+    var reqv6 = {"remote": "[2001:db8::1]:8080"}
+    expect(hk_remote_ip(reqv6) == "2001:db8::1", "remote ipv6")
+    var requnix = {"remote": "@"}
+    expect(hk_remote_ip(requnix) == "@", "remote unix")
+    # client ip
+    expect(hk_client_ip(req, []) == "10.0.0.9", "client ip no trust")
+    var req2 = {"headers": {"X-Forwarded-For": "203.0.113.7, 10.0.0.2"}, "remote": "10.0.0.9:111"}
+    expect(hk_client_ip(req2, ["10.0.0.9", "10.0.0.2"]) == "203.0.113.7", "client ip xff trusted chain")
+    expect(hk_client_ip(req2, []) == "10.0.0.9", "client ip xff untrusted -> peer")
+    expect(hk_client_ip(req2, ["10.0.0.2"]) == "10.0.0.9", "client ip peer untrusted stops")
+    # basic auth（base64("user:pass")=dXNlcjpwYXNz）
+    var ba = {"headers": {"Authorization": "Basic dXNlcjpwYXNz"}}
+    var r = hk_basic_auth(ba)
+    expect(r["ok"] == true, "basic ok")
+    expect(r["user"] == "user", "basic user")
+    expect(r["pass"] == "pass", "basic pass")
+    expect(hk_basic_check(ba, "user", "pass") == true, "basic check ok")
+    expect(hk_basic_check(ba, "user", "wrong") == false, "basic check bad")
+    var req_nohdr = {"headers": {}}
+    expect(hk_basic_auth(req_nohdr)["ok"] == false, "basic no header")
+    var req_badscheme = {"headers": {"Authorization": "Digest xyz"}}
+    expect(hk_basic_auth(req_badscheme)["ok"] == false, "basic bad scheme")
+    # bearer
+    var bt = {"headers": {"Authorization": "Bearer abc.def.ghi"}}
+    expect(hk_bearer_token(bt) == "abc.def.ghi", "bearer token")
+    expect(hk_bearer_token(ba) == "", "bearer none on basic")
+    print("httpkit OK")
+
+main()
