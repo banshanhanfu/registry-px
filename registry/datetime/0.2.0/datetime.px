@@ -382,7 +382,7 @@ def du_format(ts, fmt):
 
 # 当前时间戳
 def du_now():
-    return time()
+    return now_sec()
 
 # RFC 822 格式
 def du_to_rfc822(ts):
